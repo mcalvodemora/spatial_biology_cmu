@@ -1,0 +1,665 @@
+# ================================================================
+# config_template.yaml — Spatial Biology Pipeline Configuration
+# ================================================================
+# TEMPLATE: do not edit for a specific project. Copy it and edit the copy:
+#   cp config_template.yaml config_myproject.yaml
+#   python src/main.py config_myproject.yaml      (run from the project root)
+# With no argument, main.py reads config.yaml.
+#
+# Values marked  <-- EDIT  must be reviewed for every project.
+# Optional blocks are disabled by default ([] / {} / null) and followed by a
+# commented example. To enable one, replace the empty value with your own block
+# (do not leave both: a duplicated key silently overrides the first one).
+# Keep the empty values as [] / {} rather than deleting what follows the colon.
+# ================================================================
+
+
+# ----------------------------------------------------------------
+# PATHS
+# All paths are relative to the project root (where main.py is run).
+# ----------------------------------------------------------------
+
+# Root folder containing raw data.
+# Mandatory folder structure:
+#   base_folder/{experiment}/{subject}/          ← always required
+#   base_folder/{experiment}/{subject}/{tissue}/ ← optional (any folder name)
+#
+# Visiopharm: per_object/*.tsv and per_image/*.tsv must appear somewhere under
+#   each subject folder (any depth). Example:
+#     base_folder/Exp1/Patient01/Tumor/per_object/ROI1_objects.tsv
+#     base_folder/Exp1/Patient01/per_object/ROI1_objects.tsv  ← also valid (no tissue)
+#
+# QuPath: any *.csv files found under each subject folder (any depth).
+#   Example:
+#     base_folder/Exp1/Mouse01/ROI1.csv
+#     base_folder/Exp1/Mouse01/TissueA/ROI1.csv  ← also valid (tissue level)
+base_folder: "data_myproject/raw"    # <-- EDIT
+
+# Root folder where processed CSVs are cached (created automatically).
+# Mirrors base_folder structure. Delete a subject's sub-folder to force
+# reprocessing from raw for that subject only.
+processed_folder: "data_myproject/processed"    # <-- EDIT
+
+# Root folder for all pipeline outputs (QC plots, GMM results, phenotyping…).
+output_folder: "output_myproject"    # <-- EDIT
+
+# Full path to the metadata file (Excel or CSV).
+# Required columns: "Experiment" + the value of subject_level_name (see below).
+# "Tissue" column is optional — include it if you want tissue-level metadata.
+# Any additional columns (e.g. Condition, Driver, Treatment) are automatically
+# merged into cells_all and become available for grouping in plots.
+metadata_path: "data_myproject/metadata.xlsx"    # <-- EDIT
+
+# Directory containing OME-TIFF images. Used by the TissUUmaps validation,
+# measure_intensity, polygon_classifiers and the vessel analyses.
+# Structure must be: images_dir/{experiment}/{subject}/[{tissue}/]{roi}*.tif
+# The key must always be present.
+images_dir: "data_myproject/images"    # <-- EDIT
+
+# Root directory containing the GeoJSON cell segmentation files.
+# Used by measure_intensity, polygon_classifiers, vessels and the TissUUmaps overlay.
+# Structure: segmentation_dir/{experiment}/{subject}/[{tissue}/]*.geojson
+segmentation_dir: "data_myproject/segmentation/cell_tumor_segmentation"    # <-- EDIT
+
+# Root directory containing the annotation GeoJSON sub-folders (vessels, hand-drawn
+# ROIs). Used by measure_intensity and the vessel analyses.
+#   null → parent folder of segmentation_dir.
+#   REQUIRED (not null) for "population_vessel_distance".
+# measure_intensity looks for these exact sub-folder names (missing ones are ignored):
+#   vessels_CD31_ROIs/ , vessels_CDH5/
+annotation_dir: null
+
+# Path to the scimap phenotype hierarchy table. CSV separated by ";" with columns
+#   parent;population;{MARKER1};{MARKER2};…
+# One row per population; parent = "all" for root populations; marker cells hold
+# scimap flags (pos, neg, allpos, anypos, …) or stay empty.
+# Example:
+#   parent;population;CD3;CD8a;CD68
+#   all;CD3+;pos;;
+#   CD3+;CD8+ T cells;;pos;
+# Used for phenotyping_method "gmm" and for Visiopharm pre-phenotyped data.
+# Ignored by the GMM route while phenotyping_axes (below) is set.
+phenotype_table_path: "data_myproject/IP_phenotype_table.csv"    # <-- EDIT
+
+# Optional: path to region.txt — selects which cellular compartment intensity
+# to use per marker. One entry per line, format: {MARKER_NAME}-{region}
+#
+# Example content:
+#   CD3-nucleus
+#   FoxP3-nucleus
+#   CD68-cytoplasm
+#
+# Rules:
+#   - Marker names must match EXACTLY the names in the source files:
+#       Visiopharm → the part after "Biomarker Intensity ({Region}) - "
+#       QuPath     → the part before ": {Region}: {Statistic}"
+#   - Region is case-insensitive: "nucleus", "Nucleus", "NUCLEUS" all work.
+#   - Markers not listed use default_region (see below).
+#   - If null, default_region is used for every marker.
+#   - Only specify markers for which the default region is not appropriate (e.g. Ki67 -> nucleus).
+#   - One region.txt applies to the entire run.
+#   - Not used for QuPath pre-phenotyped data.
+region_file_path: null    # null | e.g. "data_myproject/region.txt"
+
+
+# ----------------------------------------------------------------
+# MARKER NAMES
+# ----------------------------------------------------------------
+
+# Marker alias map: rename canonical marker names AFTER automatic canonicalization.
+#
+# When to use:
+#   When the same biological marker has different names across panels and the
+#   automatic canonicalization (_clean_marker_name) cannot unify them.
+#   Typical cases:
+#     - Different antibody clones annotate the antigen differently: "CD8a" vs "CD8"
+#     - Underscores instead of hyphens: "HLA_DR" vs "HLA-DR", "Ki_67" vs "Ki67"
+#     - Clone codes that start with a digit are not stripped automatically: "CD45 5B1"
+#
+# How it works:
+#   Applied at preprocessing time, after _clean_marker_name, before saving
+#   processed CSVs. Keys are the cleaned name as it appears in the data;
+#   values are the unified name you want everywhere downstream (including the
+#   phenotype table and GMM outputs).
+#   If two columns in the same file map to the same target, they are coalesced
+#   (first non-null value wins).
+#
+# Rules:
+#   - Keys must match the name AFTER automatic canonicalization (clone codes,
+#     fluorochrome suffixes already stripped). Run once without aliases and check
+#     output/qc/marker_presence_table.csv to see the exact cleaned names.
+#   - Values should match whatever name you use in the phenotype table.
+#   - Changing this requires deleting processed_folder (it is applied before caching).
+#
+# Example:
+# marker_aliases:
+#   CD8a: CD8
+#   Ki_67: Ki67
+marker_aliases: {}
+
+# When multiple antibody clones produce columns that canonicalise to the same
+# marker name (e.g. "CD8a REA601" and "CD8a REAL137" both → "CD8a"), this key
+# selects which clone to keep per experiment. Specify a keyword that must appear
+# in the raw column name; all other clones for that marker are discarded.
+# Only applied when measure_intensity is false.
+#
+# Example:
+# clone_selection:
+#   "Experiment 2":
+#     "CD8a": "REA601"    # keep only columns whose raw name contains "REA601"
+clone_selection: {}
+
+
+# ----------------------------------------------------------------
+# DATA ACQUISITION
+# ----------------------------------------------------------------
+
+# true  → extract intensities directly from TIF images + QuPath GeoJSONs
+#         (uses images_dir, segmentation_dir, annotation_dir, roi_annotations).
+#         Extraction only: writes the single-cell cache and stops before
+#         phenotyping. Run again with false to phenotype.
+# false → read pre-exported CSVs/TSVs from base_folder, or the existing cache.
+measure_intensity: false
+
+
+# ----------------------------------------------------------------
+# DATA SOURCE
+# ----------------------------------------------------------------
+
+# Tool used to segment cells and export single-cell intensity data.
+#
+# "visiopharm":
+#   - Reads TSV files from per_object/ and per_image/ sub-folders.
+#   - Intensity column pattern: "Biomarker Intensity ({Region}) - {MARKER}"
+#   - Default region column used: "Biomarker Intensity (Cell) - {MARKER}"
+#
+# "qupath":
+#   - Reads all CSV files under each subject folder
+#   - One file per ROI. Each row is a cell.
+#   - Intensity column pattern: "{MARKER}: {Region}: {Statistic}"
+#   - Default statistic used: Mean.
+#   - Cell coordinates read from "Centroid X µm" / "Centroid Y µm".
+data_source: "qupath"    # <-- EDIT: "visiopharm" | "qupath"
+
+# Name of the second folder level under base_folder (below experiment).
+# The metadata file must have a column with this exact name.
+# Internally the column is always stored as "Patient" for downstream consistency.
+subject_level_name: "Patient"    # <-- EDIT: "Patient" | "Mouse"
+
+# Default cellular compartment used when a marker is not listed in region_file_path.
+# Accepted values: "Cell" | "Nucleus" | "Cytoplasm" | "Membrane"
+# For Visiopharm: selects "Biomarker Intensity ({default_region}) - {MARKER}".
+# For QuPath:     selects "{MARKER}: {default_region}: Mean".
+default_region: "Cell"
+
+
+# ----------------------------------------------------------------
+# GEOJSON CLASS-NAME CONVENTIONS
+# ----------------------------------------------------------------
+# How classification names in the QuPath GeoJSON exports are interpreted.
+# Used by measure_intensity, polygon_classifiers (geojson_key / role) and the
+# vessel geofilter. Values below are the usual ones; change the right-hand side
+# to match your own QuPath classes.
+# "" means the feature has NO classification in QuPath (unclassified).
+geojson_conventions:
+  cell_tumor_segmentation:
+    cells: ""       # unclassified Polygon → individual cell body
+    tumor: "CK+"    # classified MultiPolygon → tumor / epithelial mask
+  vessels_CD31_ROIs:
+    vessels:   "CD31"  # classified MultiPolygon → CD31 vascular mask
+    hand_rois: ""      # unclassified Polygon → hand-drawn evaluable ROI
+  vessels_CDH5:
+    vessels: "CDH5"    # classified MultiPolygon → CDH5 vascular mask
+
+
+# ----------------------------------------------------------------
+# POLYGON CLASSIFIERS (cell-level; not used when measure_intensity is true)
+# ----------------------------------------------------------------
+# Flags each cell 1/0/NaN by whether its centroid falls inside a classified
+# region of its ROI's GeoJSON. The column is carried through to
+# phenotype_per_cell.csv / master_cells.csv and to the TissUUmaps overlay.
+# NaN = no image or GeoJSON found for that ROI (investigate).
+#
+# name             : output column name.
+# geojson_key/role : class name is looked up in geojson_conventions[geojson_key][role].
+# class_value      : alternative to geojson_key/role — literal QuPath class name.
+# segmentation_dir : optional, overrides the global segmentation_dir.
+#
+# Example:
+# polygon_classifiers:
+#   - name: Tumor
+#     geojson_key: cell_tumor_segmentation
+#     role: tumor
+polygon_classifiers: []
+
+
+# ----------------------------------------------------------------
+# SPATIAL ANNOTATION FILTERS (measure_intensity and vessel geofilter)
+# ----------------------------------------------------------------
+# Per-ROI spatial filtering rules.
+# Key format: {ExperimentFolder}_{ROIlabel}  e.g. "Experiment1_ROI3"
+#   (ExperimentFolder = exact name of the experiment subfolder in images_dir,
+#    spaces removed; ROIlabel = "ROI" + number extracted from the TIF filename)
+#
+# Filter types:
+#   keep_inside    : keep only cells whose centroid falls inside a hand-drawn ROI
+#   discard_inside : discard cells whose centroid falls inside a hand-drawn ROI
+#   exclude_markers: keep all cells but set listed markers to NaN inside hand ROI
+#   none (default) : keep all cells, no filtering
+#
+# Example:
+# roi_annotations:
+#   Experiment1_ROI3:  {type: keep_inside}
+#   Experiment1_ROI14: {type: discard_inside}
+#   Experiment2_ROI8:
+#     type: exclude_markers
+#     markers: [CD8a, CD163]
+roi_annotations: {}
+
+
+# ----------------------------------------------------------------
+# EXPERIMENT FILTERS
+# ----------------------------------------------------------------
+
+# Experiment folder names to exclude from the analysis entirely.
+# Cells from excluded experiments are removed right after loading.
+# Use [] to include every experiment found in base_folder.
+experiments_to_exclude: []    # e.g. ["Demo", "TestRun"]
+
+# Per-experiment marker exclusions.
+# Markers listed here are set to NaN for cells from the specified experiment and
+# removed from that experiment's panel, applied after loading. Use when a channel
+# was acquired but the staining is not reliable in that experiment (so the values
+# exist but must not be used).
+# Keys must match the exact experiment folder name in images_dir / base_folder.
+# Values are lists of cleaned marker names, as listed in
+# output/qc/marker_presence_table.csv (e.g. "CD8a", not "CD8").
+#
+# The marker is treated as if it had never been in that experiment's panel: it is
+# not normalized there, and it reaches the GMM as NaN, so those cells are dropped
+# from the fit instead of biasing the threshold used by the experiments where the
+# marker DOES work.
+#
+# Caveat: cells are still phenotyped with every other marker in the panel, so an
+# excluded marker cannot separate its populations in that experiment — they fall
+# back to the parent population. Don't compare those populations across
+# experiments where the marker was excluded in only one of them.
+#
+# Example:
+# experiment_marker_exclusions:
+#   "Experiment 1": [CD8a]
+experiment_marker_exclusions: {}
+
+
+# ----------------------------------------------------------------
+# NORMALIZATION
+# ----------------------------------------------------------------
+# Each group is normalised independently (arcsinh + z-score per marker).
+# All groups are then pooled and one GMM is fitted per marker.
+#
+# Workflow:
+#   1. Run the pipeline once to produce the decision-making QC plot.
+#   2. Review: {output_folder}/qc/histgrid_overlay_decision_making_html/
+#   3. Set gmm_grouping (and intensity clips) based on what you observe.
+#   4. Run again.
+
+# Grouping used to compute normalisation statistics (mean/std per marker).
+# Options: "global" | "experiment" | "patient" | "tissue" | "roi"
+#   "global"     → one mean/std from all cells (use when batches are comparable)
+#   "experiment" → one mean/std per experiment folder
+#   "patient"    → one mean/std per subject (works for both Patient and Mouse experiments —
+#                  the subject column is always stored as "Patient" internally)
+#   "tissue"     → one mean/std per Experiment + subject + tissue (equivalent to
+#                  "patient" if there are no tissue subfolders)
+#   "roi"        → one mean/std per ROI
+gmm_grouping: "roi"    # <-- EDIT after reviewing the QC histograms
+
+# Arcsinh cofactor: arcsinh(x / cofactor). Controls dynamic-range compression.
+cofactor: 150.0
+
+# Raw intensity bounds for the clip. The clip EXCLUDES out-of-range cells from
+# the statistics, it does NOT modify their values:
+#   raw < clip_min  → cell excluded from mean/std AND from the GMM fit
+#   raw > clip_max  → cell excluded from mean/std AND from the GMM fit
+# Excluded cells are NOT removed and NOT set to a value: they keep their real
+# intensity, still get a z-score, and are still classified by the threshold.
+# So dim cells (< clip_min) end up negative and bright cells (> clip_max) end up
+# positive — the clip only keeps background/saturation out of the stats and the
+# fit so they don't bias the threshold.
+intensity_clip_min: null    # null to disable the lower bound
+intensity_clip_max: null    # null to disable the upper bound
+
+# Markers excluded from clipping (always use the full distribution).
+# Matched as a substring of the marker name.
+# DAPI is excluded by default — it is a structural marker, not phenotyped.
+intensity_clip_exclude: ["DAPI"]
+
+# Scoped clip overrides. One list of rules; the "scope" of each rule sets the
+# level at which it applies, so there is no separate key per level.
+#
+# Each entry:
+#   scope   → {column: value} conditions selecting the cells the rule applies to.
+#             Allowed columns: Experiment, Patient, Tissue, MACSima ROI.
+#             Omit scope (or leave it empty) to apply to every cell.
+#             NOTE: the subject level is always "Patient" here, even when
+#             subject_level_name is "Mouse".
+#   markers → {marker: {min: ..., max: ...}}, cleaned marker names.
+#
+# Precedence: the narrowest matching scope wins (the one with most scope keys),
+# so a per-ROI rule beats a per-subject rule, which beats a per-experiment rule,
+# which beats the global intensity_clip_min/max above. "min" and "max" resolve
+# independently, so a rule setting only "min" keeps a "max" set by a broader rule.
+# intensity_clip_exclude still wins over everything.
+# Two entries cannot share the same scope: merge them into one.
+#
+# Values must match the folder names exactly — a scope matching no cell only
+# warns. Run once and check output/qc/marker_presence_table.csv for the real
+# subject and ROI names.
+#
+# Example:
+# intensity_clip:
+#   - markers: {CD4: {min: 330, max: 8000}}          # every cell
+#   - scope: {Experiment: "Experiment 2"}
+#     markers: {CD3: {min: 1000}}                    # whole experiment
+#   - scope: {Experiment: "Experiment 2", Patient: "P01", MACSima ROI: "ROI4"}
+#     markers: {CD3: {min: 6000}}                    # single ROI
+intensity_clip: []
+
+
+# ----------------------------------------------------------------
+# GMM PARAMETERS
+# One GMM is fitted per marker on all pooled normalised cells.
+# ----------------------------------------------------------------
+k_min: 2            # minimum number of Gaussian components to try
+k_max: 5            # maximum number of Gaussian components to try
+bic_fraction: 0.05  # BIC tolerance as fraction of global BIC range (adaptive)
+elbow_margin: 2     # tolerance window around the BIC elbow
+random_state: 10    # random seed for reproducibility
+
+
+# ----------------------------------------------------------------
+# QC PLOT PARAMETERS
+# ----------------------------------------------------------------
+hist_bins: 200    # number of bins for all histogram plots
+
+
+# ----------------------------------------------------------------
+# PHENOTYPING MODE
+# ----------------------------------------------------------------
+
+# true  → full pipeline: normalisation, GMM fitting, scimap phenotyping.
+# false → pre-phenotyped input (skips QC histograms, GMM, AnnData, TissUUmaps and
+#         manual classifiers, so master_cells.csv is not created):
+#           data_source: "visiopharm" → Positivity (0/1) columns already in TSVs.
+#                        Reads Positivity columns + phenotype table to assign labels.
+#                        NOTE: delete processed_folder when switching to false for the
+#                        first time so the raw TSVs are re-read with Positivity columns.
+#           data_source: "qupath"     → one CSV per ROI × phenotype exported by QuPath.
+#                        Phenotype label is parsed from each filename and the most
+#                        specific label wins when a cell appears in several CSVs.
+#                        No phenotype table needed; intensities are discarded.
+implement_phenotyping: true    # true | false
+
+# Name of the ROI column in the metadata file used for ROI-level metadata merging.
+# If set, the merge key is extended to [Experiment, Patient, Tissue, <roi_col>],
+# matched against "MACSima ROI" in cells_all. Leave null to merge at subject level.
+metadata_roi_column: null    # null | e.g. "ROI"
+
+
+# ----------------------------------------------------------------
+# PHENOTYPING (GMM route)
+# ----------------------------------------------------------------
+
+# Scimap rescale gate: cells with rescaled intensity > gate are positive.
+gate: 0.5
+
+# Human-readable display names for phenotypes in all outputs (CSVs, plots,
+# TissUUmaps). Maps scimap internal name (from the phenotype table "population"
+# column) to a display string. Phenotypes not listed keep their internal name.
+#
+# Example:
+# phenotype_display_names:
+#   "CD3+CD8+": "CD8 T cells"
+phenotype_display_names: {}
+
+# Phenotyping axes (optional): several phenotype tables and/or extra phenotype
+# columns. null → single axis "phenotype" built from phenotype_table_path.
+# The GMM rescale is computed once and shared by every axis.
+#
+# output_column         : column written to phenotype_per_cell.csv / master_cells.csv.
+#                         One axis MUST be called "phenotype" (primary lineage axis).
+# tables                : list of {path, experiments}. experiments: null = all
+#                         experiments (only valid as the single table of the axis).
+#                         Otherwise, the tables must cover every experiment exactly once.
+# display_names         : optional. Same mapping as phenotype_display_names; when
+#                         set on the primary axis, repeat it in
+#                         phenotype_display_names too (used for the totals).
+# binary_positive_label : optional. Collapses the axis to 0/1 (1 = cells with this
+#                         label). Not included in the phenotype plots.
+#
+# Example:
+# phenotyping_axes:
+#   - output_column: phenotype
+#     tables:
+#       - path: "data_myproject/phenotype_table_A.csv"
+#         experiments: ["Experiment 1"]
+#       - path: "data_myproject/phenotype_table_B.csv"
+#         experiments: ["Experiment 2"]
+#     display_names: {}
+#   - output_column: Glut1_pos
+#     binary_positive_label: "Glut1+"
+#     tables:
+#       - path: "data_myproject/phenotype_table_GLUT1.csv"
+#         experiments: null
+phenotyping_axes: null
+
+
+# ----------------------------------------------------------------
+# PHENOTYPE ANALYSIS — grouped plots
+# ----------------------------------------------------------------
+
+# Metadata columns used to generate grouped stacked barplots and
+# per-phenotype barplots. Each entry produces one set of output figures.
+# If a listed column does not exist in cells_all it is created automatically
+# by joining the first two columns in grouping_combine with "_".
+groupings: ["Condition"]    # <-- EDIT
+
+# Source columns combined with "_" to auto-create any missing grouping column
+# (e.g. "Condition_Driver" from ["Condition", "Driver"]). Needs two columns.
+# If all groupings already exist as columns in cells_all, leave it empty.
+grouping_combine: []
+
+# Transversal marker totals: for each marker listed, add a "{marker}+_total" column
+# that aggregates ALL populations flagged positive for that marker in the phenotype
+# table (any pos/allpos value in the marker's column), regardless of lineage.
+# Complements the per-lineage "{root}_total" columns (parental populations), which
+# are always computed automatically from the phenotype hierarchy.
+#
+# Output (both counts and % of total cells per ROI, same denominator as root totals):
+#   - phenotype_counts_proportions_per_roi.csv → count_{marker}+_total / prop_{marker}+_total
+#   - barplot_by_{grouping}.png → one extra bar per marker total
+#
+# No double counting: each cell carries a single most-specific phenotype, so the
+# marker total = number of cells whose final phenotype is positive for that marker.
+# Marker names must match a column in the phenotype table.
+marker_totals: []    # e.g. ["PE"]
+
+
+# ----------------------------------------------------------------
+# PLOTS PHENOTYPE FILTERS
+# ----------------------------------------------------------------
+# Named subsets of cells for targeted phenotype plots. Each filter entry:
+#   name        → used as subdirectory name under plots/filters/
+#   filters     → {column: value} conditions (AND logic; OR within a column when
+#                 value is a list). Values are compared as TEXT: for 0/1 columns
+#                 use [1, 1.0], since a column with NaN is stored as "1.0".
+#   grouping    → column used as x-axis groups in bar plots (must exist in data)
+#   plot_types  → list subset of [stacked_bar, barplot_dots, spatial]
+#                 (all three if omitted)
+# Works regardless of implement_phenotyping.
+#
+# Example:
+# analysis_filters:
+#   - name: "tumor_by_condition"
+#     filters:
+#       Tissue: Tumor
+#     grouping: Condition
+#     plot_types: [stacked_bar, barplot_dots, spatial]
+analysis_filters: []
+
+
+# ----------------------------------------------------------------
+# UNSUPERVISED CLUSTERING (alternative to GMM)
+# ----------------------------------------------------------------
+# NOTE: the clustering section (9) is currently commented out in src/main.py, so
+# these parameters have no effect until it is uncommented.
+# "gmm"         → default, requires a phenotype table
+# "hierarchical"→ Ward + Euclidean clustering → ClusterExplorer dashboard
+# "leiden"      → PCA → KNN → SNN → Leiden → ClusterExplorer dashboard
+phenotyping_method: "gmm"    # "gmm" | "hierarchical" | "leiden"
+
+n_clusters_init: 20      # hierarchical: initial number of clusters (start large, then merge)
+leiden_resolution: 0.5   # leiden: resolution (higher = more clusters, typical 0.2–2.0)
+leiden_n_pcs: 10         # leiden: number of PCA components (10 covers most variance for ~17 markers)
+leiden_n_neighbors: 15   # leiden: KNN neighbours for SNN graph construction
+
+
+# ----------------------------------------------------------------
+# MANUAL CLASSIFIERS (external QuPath per-cell annotations)
+# ----------------------------------------------------------------
+# Cross external per-cell classifier files (e.g. exported by a collaborator in
+# QuPath) with the phenotyped cells. Adds one 0/1 column per classifier to a
+# master per-cell table:
+#   output_folder/phenotyping/master_cells.csv
+#     → one row per phenotyped cell with metadata, coordinates, RAW intensities
+#       per marker, phenotype, and each classifier column.
+#   output_folder/phenotyping/manual_classifiers_qc.csv
+#     → per (classifier, Experiment, ROI): cell counts, NN distance median/max,
+#       % matched, bijectivity, and status.
+# master_cells.csv is ONLY written when this list is not empty.
+#
+# Matching: nearest-neighbour on centroid coordinates (µm) WITHIN each ROI,
+# scoped by (Experiment, ROI number). QuPath Object IDs are ignored, and the
+# tif filename is NOT used as key (a re-cropped image is renamed but keeps the
+# same segmentation/coordinates). A per-ROI alignment guard sets a whole ROI to
+# NaN (and flags it in the QC) if the median NN distance exceeds max_median_nn_um
+# — protecting against stale or misaligned data.
+#
+#   name               : output column name (0/1).
+#   path               : CSV or XLSX file with the classifier.
+#   class_column       : column holding the class label (default "Classification").
+#   positive_values    : class values counted as 1 (everything else -> 0).
+#   match_tolerance_um : max NN distance (µm) to call a match (else that cell -> NaN).
+#   max_median_nn_um   : ROI alignment guard; ROIs above this -> NaN + flagged.
+#   image_column       : optional, default "Image".
+#   x_column, y_column : optional, default "Centroid X µm" / "Centroid Y µm".
+#
+# Example:
+# manual_classifiers:
+#   - name: CD163_pos
+#     path: "data_myproject/data_candidates/CD163_measurements.csv"
+#     class_column: Classification
+#     positive_values: [CD163]
+#     match_tolerance_um: 1.0
+#     max_median_nn_um: 1.0
+manual_classifiers: []
+
+# How to read the Experiment from a classifier file's Image name
+# (case-insensitive substring -> experiment). Shared by all manual_classifiers.
+# ALWAYS set it when using manual_classifiers: if empty, the code falls back to
+# project-specific defaults hardcoded in src/phenotyping/manual_classifiers.py.
+#
+# Example:
+# manual_classifier_experiment_keywords:
+#   "Experiment 1": "Exp1"
+#   "Experiment 2": "Exp2"
+manual_classifier_experiment_keywords: {}
+
+
+# ----------------------------------------------------------------
+# DOWNSTREAM ANALYSES
+# List of analysis modules to run after the main phenotyping pipeline (to run
+# only these, comment out run_pipeline() at the end of src/main.py).
+# Supported: "vessels", "population_vessel_distance". Must be a list (use []).
+# ----------------------------------------------------------------
+downstream_analyses: []    # e.g. ["vessels", "population_vessel_distance"]
+
+
+# ----------------------------------------------------------------
+# VESSEL ANALYSIS  (downstream_analyses: "vessels")
+# ----------------------------------------------------------------
+# Geofilter: crosses each Visiopharm ROI with its QuPath GeoJSON to (a) validate
+# the Visiopharm↔segmentation mapping, (b) include/exclude vessels via
+# roi_annotations (same rules as cells), (c) compute the analysed area for density
+# normalisation. Overlays + QC CSVs go to
+# {output_folder}/qc/vessels_mapping|vessels_filter.
+vessels_geofilter:
+  mapping_tolerance_um: 5      # a centroid counts as aligned if within this of its mask
+  mapping_min_aligned_pct: 85  # ROIs below this %aligned are excluded (broken mapping)
+
+# One entry per vessel marker.
+# data_dir            : root of the Visiopharm TSV export for this marker.
+# marker_name         : label used in figure titles and output folder names.
+# output_dir          : where plots are written.
+# grouping_col        : metadata column used as the comparison axis.
+# per_patient         : true → one summary PNG per patient (inter-ROI QC).
+# vessel_class        : class of this marker's mask in the GeoJSON
+#                       (default: marker_name in upper case).
+# geojson_subdir      : folder under annotation_dir with the mask
+#                       (has a default only for CD31 and CDH5).
+# hand_roi_subdir     : folder under annotation_dir with the hand-drawn ROIs
+#                       (default "vessels_CD31_ROIs").
+# experiment_name_map : maps Study level 4 values → metadata Experiment values.
+#
+# Example:
+# vessels_analyses:
+#   - data_dir:    "data_myproject/data_vessels/cd31"
+#     marker_name: "CD31"
+#     output_dir:  "output_myproject/vessels_cd31"
+#     grouping_col: "Condition"
+#     per_patient:  true
+#     vessel_class:    "CD31"
+#     geojson_subdir:  "vessels_CD31_ROIs"
+#     hand_roi_subdir: "vessels_CD31_ROIs"
+#     experiment_name_map:
+#       "experiment 1": "Experiment 1"
+vessels_analyses: []
+
+
+# ----------------------------------------------------------------
+# POPULATION -> VESSEL DISTANCE  (downstream_analyses: "population_vessel_distance")
+# ----------------------------------------------------------------
+# One entry = one cell population x one vessel marker.
+# Requires annotation_dir (not null), images_dir and an existing master_cells.csv
+# (see manual_classifiers).
+#
+# name              : label used for output files/folders and the QC overlay subdir.
+# filters           : {column: value_or_[values]} — same semantics as
+#                     analysis_filters, applied to master_cells.csv (any column
+#                     there works). For 0/1 columns use [1, 1.0].
+# vessel_class      : classification name in the GeoJSON (e.g. "CD31", "CDH5").
+# geojson_subdir    : subdir under annotation_dir with the mask.
+# stats             : list subset of [min, mean, max] (default [min]).
+#                       min  -> distance to the nearest vessel (also reports the
+#                               nearest boundary point's coordinates + vessel_part_id).
+#                       mean -> average distance to every vessel in the ROI.
+#                       max  -> distance to the farthest vessel in the ROI.
+#                     Distance is always to the vessel's real perimeter (0 if the
+#                     cell centroid falls inside a vessel), never to a centroid.
+# output_dir        : where the per-cell CSV + per-ROI summary CSV are written.
+# master_cells_path : optional override; defaults to
+#                     {output_folder}/phenotyping/master_cells.csv.
+#
+# QC overlays (vessel mask + population coloured by distance) always go to
+# {output_folder}/qc/distances/{name}/{Experiment}/{Patient}/{ROI}.png
+#
+# Example:
+# population_vessel_distance_analyses:
+#   - name: Glut1_to_CD31
+#     filters:
+#       Glut1_pos: [1, 1.0]
+#     vessel_class:   "CD31"
+#     geojson_subdir: "vessels_CD31_ROIs"
+#     stats: [min]
+#     output_dir: "output_myproject/population_vessel_distance/Glut1_to_CD31"
+population_vessel_distance_analyses: []

@@ -1,0 +1,28 @@
+/*
+
+# not ignore
+!/.gitignore
+!/README.md
+!/src/
+!/config_template.yaml
+!/spatial_omics_environment.yml
+
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+.ipynb_checkpoints/
+.DS_Store
+
+# exclude data files
+*.out
+*.err
+*.csv
+*.tsv
+*.xls[xm]
+*.tif
+*.tiff
+*.h5ad
+*.zarr/
+*.geojson
+*.html
